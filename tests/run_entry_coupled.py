@@ -5,7 +5,7 @@ private source override is permitted for pre-adoption qualification only; its
 copied .envrc is never activated. Both real producers and readers must execute.
 """
 from pathlib import Path
-import argparse, ctypes, hashlib, json, os, platform, shutil, stat, struct, subprocess, sys, tempfile, tomllib
+import argparse, ctypes, hashlib, json, os, platform, shutil, stat, struct, subprocess, sys, tomllib
 from contextlib import ExitStack
 
 # NTSTATUS codes a crashing Windows child commonly exits with. A process killed
@@ -559,11 +559,20 @@ try:
             print('Nim exited with status ' + describe_exit(completed.returncode), file=sys.stderr, flush=True)
             raise subprocess.CalledProcessError(completed.returncode, command)
 
-    # Retain real artifacts for source-bound qualification and diagnosis.
+    # Retain real artifacts for source-bound qualification and diagnosis. By
+    # default they stay in this checkout's ignored build output, in one fixed
+    # directory each run replaces, so repeated runs neither accumulate copies
+    # nor write outside the checkout; --work-root names a separate, fresh one.
     if args.work_root:
         work = args.work_root.resolve(); work.mkdir(exist_ok=False)
     else:
-        work = Path(tempfile.mkdtemp(prefix='entry-coupled-', dir=root.parent))
+        (root / 'target').mkdir(mode=0o700, exist_ok=True)
+        work = root / 'target' / 'entry-coupled'
+        if work.is_symlink() or (work.exists() and not work.is_dir()):
+            raise RuntimeError('Foreign entry work directory')
+        if work.exists():
+            shutil.rmtree(work)
+        work.mkdir()
     print(work, flush=True)
     nim_images = work / 'nim-images'
     rust_images = work / 'rust-images'
