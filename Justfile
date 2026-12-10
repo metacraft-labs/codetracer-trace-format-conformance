@@ -44,12 +44,14 @@ test-nim: build-rust
     done
 
 # The Python script tests: the guard on the runtime constructor's pinned
-# Direnv plugin, the entry gate's work-directory placement, and CI's pinning
-# of the libraries under test.
+# Direnv plugin, the entry gate's work-directory placement, CI's pinning of
+# the libraries under test, and the runtime constructor's public failure
+# report.
 test-scripts:
     python3 -B tests/test_override_plugin_pin.py
     python3 -B tests/test_entry_work_dir.py
     python3 -B tests/test_pin_libraries_under_test.py
+    python3 -B tests/test_runtime_failure_report.py
 
 # Formatting, clippy, `nim check` of every Nim module and the flake format.
 lint:
