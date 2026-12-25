@@ -59,14 +59,6 @@ jobs:
         shell: bash
         working-directory: trace-format-ws/codetracer-trace-format-conformance
     steps:
-      - name: Generate CI token
-        id: app-token
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ vars.CI_TOKEN_PROVIDER_APP_ID }}
-          private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
-          owner: metacraft-labs
-
       # Which revision of each repository the suite runs with.
       #
       #   * The commit under test is checked out below at `github.sha`, and
@@ -104,19 +96,11 @@ jobs:
           path: trace-format-ws/${{ steps.siblings.outputs.under-test }}
 
       - name: Setup dev env
-        uses: metacraft-labs/metacraft-github-actions/setup-dev-env@dev
+        uses: metacraft-labs/metacraft-github-actions/setup-dev-env@1a8ad2bd4f158dc9ca897b97773ea708545555a3
         with:
           env-flavor: nix
           consumer-directory: ${{ steps.siblings.outputs.consumer }}
           workspace-directory: trace-format-ws
-          gh-token: ${{ steps.app-token.outputs.token }}
-          # The job outlives the App token's hour (PR #1 run 43558474940 took
-          # 63 minutes). With the App's credentials setup-dev-env starts its
-          # credential broker, which re-mints the Nix GitHub credential before
-          # it expires, so a Nix fetch late in the suite is not refused with
-          # `401 Bad credentials`.
-          app-id: ${{ vars.CI_TOKEN_PROVIDER_APP_ID }}
-          app-private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
           substituters: ${{ vars.ATTIC_SUBSTITUTER }}
           trusted-public-keys: ${{ vars.ATTIC_TRUSTED_PUBLIC_KEY }}
           siblings: ${{ steps.siblings.outputs.list }}
@@ -159,10 +143,10 @@ jobs:
       # writer (nix/construct-runtime-metadata.nim) reads the official Nim
       # release list from api.github.com/repos/nim-lang/Nim/tags, a public
       # endpoint whose anonymous quota the shared runners exhaust. It is the
-      # job's own token, valid until the job ends, not the App token: that
-      # one expires an hour after "Generate CI token", and the writer runs
-      # about an hour into the job. In PR #1 run 43558474940 it ran at
-      # 05:51, two minutes after the 04:49 App token expired, got 401, and
+      # job's own token, valid until the job ends, not an App installation
+      # token: one of those expires an hour after it is minted, and the
+      # writer runs about an hour into the job. In PR #1 run 43558474940 it
+      # ran at 05:51, two minutes after the 04:49 App token expired, got 401, and
       # the writer refused with exit 70 (genuine-nimble-two-metadata-writers).
       # The environment reaches the writer unchanged (the runtime constructor
       # passes the peer's activated shell environment), so the value set here
@@ -232,14 +216,6 @@ jobs:
       run:
         working-directory: ../codetracer-trace-format-conformance
     steps:
-      - name: Generate CI token
-        id: ci_token
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ vars.CI_TOKEN_PROVIDER_APP_ID }}
-          private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
-          owner: metacraft-labs
-
       - name: Select siblings
         id: siblings
         shell: bash
@@ -263,23 +239,17 @@ jobs:
       # This suite at its agent landing branch, beside the commit under test,
       # cloned before the dev env because the CMake step below runs one of its
       # scripts. Not actions/checkout, which writes only inside the checkout
-      # root. The token goes in through the environment, never into the
-      # clone's configuration. A clone a previous job left there (the x64
-      # class is persistent) is replaced, never reused.
+      # root. The repository is public, so the clone is anonymous. A clone a
+      # previous job left there (the x64 class is persistent) is replaced,
+      # never reused.
       - name: Clone this suite
         if: github.repository != 'metacraft-labs/codetracer-trace-format-conformance'
         shell: bash
         working-directory: .
-        env:
-          GH_TOKEN: ${{ steps.ci_token.outputs.token }}
         run: |
           set -euo pipefail
           rm -rf ../codetracer-trace-format-conformance
-          echo "::add-mask::$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          GIT_CONFIG_COUNT=1 \
-          GIT_CONFIG_KEY_0=http.https://github.com/metacraft-labs/.extraHeader \
-          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
-            git clone --quiet --single-branch --branch agents \
+          git clone --quiet --single-branch --branch agents \
               https://github.com/metacraft-labs/codetracer-trace-format-conformance \
               ../codetracer-trace-format-conformance
           echo "codetracer-trace-format-conformance: $(git -C ../codetracer-trace-format-conformance rev-parse HEAD)"
@@ -303,10 +273,9 @@ jobs:
         # machine's architecture from RUNNER_ARCH, not from Git Bash's
         # emulated `uname -m`, so repro-from-source is no longer needed to
         # keep the x64 build off ARM64.
-        uses: metacraft-labs/metacraft-github-actions/setup-dev-env@dev
+        uses: metacraft-labs/metacraft-github-actions/setup-dev-env@1a8ad2bd4f158dc9ca897b97773ea708545555a3
         with:
           env-flavor: reprobuild
-          gh-token: ${{ steps.ci_token.outputs.token }}
           siblings: ${{ steps.siblings.outputs.list }}
 
       - name: Verify the declared Cap'n Proto executable
