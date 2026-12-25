@@ -53,6 +53,7 @@ concurrency:
 
 jobs:
   linux:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, ephemeral, incus]
     defaults:
       run:
@@ -203,7 +204,7 @@ jobs:
   # `../codetracer-trace-format-conformance` from the checkout root (which,
   # for this repository's own runs, is the checkout root itself).
   windows:
-    if: github.repository != 'metacraft-labs/codetracer-trace-format-nim'
+    if: (github.repository != 'metacraft-labs/codetracer-trace-format-nim') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     strategy:
       fail-fast: false
       matrix:
