@@ -97,7 +97,7 @@ jobs:
           path: trace-format-ws/${{ steps.siblings.outputs.under-test }}
 
       - name: Setup dev env
-        uses: metacraft-labs/metacraft-github-actions/setup-dev-env@1a8ad2bd4f158dc9ca897b97773ea708545555a3
+        uses: metacraft-labs/metacraft-github-actions/setup-dev-env@34504b1dd1d8f5d67dee2c3c24026960e754d591
         with:
           env-flavor: nix
           consumer-directory: ${{ steps.siblings.outputs.consumer }}
@@ -274,7 +274,7 @@ jobs:
         # machine's architecture from RUNNER_ARCH, not from Git Bash's
         # emulated `uname -m`, so repro-from-source is no longer needed to
         # keep the x64 build off ARM64.
-        uses: metacraft-labs/metacraft-github-actions/setup-dev-env@1a8ad2bd4f158dc9ca897b97773ea708545555a3
+        uses: metacraft-labs/metacraft-github-actions/setup-dev-env@34504b1dd1d8f5d67dee2c3c24026960e754d591
         with:
           env-flavor: reprobuild
           siblings: ${{ steps.siblings.outputs.list }}
