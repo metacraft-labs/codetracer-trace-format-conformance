@@ -39,6 +39,13 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
+    # The binary cache tokens. Both are optional: without them the Linux job
+    # builds what it cannot fetch anonymously.
+    secrets:
+      ATTIC_PULL_TOKEN:
+        required: false
+      ATTIC_TOKEN:
+        required: false
 
 permissions:
   contents: read
