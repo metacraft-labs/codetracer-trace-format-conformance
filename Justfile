@@ -43,9 +43,11 @@ test-nim: build-rust
       nim c -r --hints:off "${flags[@]}" -o:"build/test-bin/$stem" "$t"
     done
 
-# The guard on the runtime constructor's pinned Direnv plugin.
+# The Python script tests: the guard on the runtime constructor's pinned
+# Direnv plugin, and the entry gate's work-directory placement.
 test-scripts:
     python3 -B tests/test_override_plugin_pin.py
+    python3 -B tests/test_entry_work_dir.py
 
 # Formatting, clippy, `nim check` of every Nim module and the flake format.
 lint:

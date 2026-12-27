@@ -313,6 +313,7 @@ const WRITER_SCENARIOS: &[&str] = &[
     "craft",
     "annotations",
     "non_utf8",
+    "bodyless_calls",
 ];
 
 /// Run `host` in `dir` and return its transcript; a host that crashes or

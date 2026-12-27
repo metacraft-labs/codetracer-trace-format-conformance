@@ -60,13 +60,28 @@ proc runRustHalf*(rustTest: string,
   runProcess("cargo", @["test", "--locked", "--test", rustTest, "--",
     "--nocapture"], root, env)
 
+proc reportFailedHalf(half: string, code: int, output: string) {.noreturn.} =
+  ## Report a half that exited `code`.
+  ##
+  ## `-d:release` (how `just test-nim` builds the cross-reads) reports an
+  ## unhandled exception through a fixed buffer of about 2000 bytes. When the
+  ## message does not fit, Nim omits it and the report is
+  ## `Error: unhandled exception:  [AssertionDefect]`, naming neither the half
+  ## nor the reason. The captured output is therefore written to stderr on its
+  ## own. The assertion names the half and the exit code and nothing else, so
+  ## it stays inside that buffer.
+  stderr.write(output)
+  if output.len == 0 or output[^1] != '\n':
+    stderr.write('\n')
+  stderr.flushFile()
+  doAssert false, half & " (exit code " & $code & ")"
+
 proc streamCrossRead*(label, generator, rustTest, sidecarSuffix,
     fixtureVar, sidecarVar, failure: string) =
   ## The three stream cross-reads differ only in their names: build and run
   ## `generator` (repository-relative), which writes `<bundle>` and
   ## `<bundle><sidecarSuffix>`, then run `rustTest` with `fixtureVar` and
-  ## `sidecarVar` naming them. `failure` heads the message of a Rust-side
-  ## failure.
+  ## `sidecarVar` naming them. `failure` names the Rust half when it fails.
   let root = conformanceRoot()
   let tmp = getTempDir() / (label & "_" & $getCurrentProcessId())
   try:
@@ -79,13 +94,14 @@ proc streamCrossRead*(label, generator, rustTest, sidecarSuffix,
   let genBin = tmp / "gen"
   let buildRes = compileWithTestToolchain(root / generator, genBin,
     tmp / "nimcache")
-  doAssert buildRes.exitCode == 0,
-    "fixture generator build failed:\n" & buildRes.output
+  if buildRes.exitCode != 0:
+    reportFailedHalf("fixture generator build", buildRes.exitCode, buildRes.output)
 
   # 2. Produce the bundle and the sidecar of what the Nim reader decodes.
   let bundle = tmp / "trace.ct"
   let genRes = runProcess(genBin, @[bundle], root)
-  doAssert genRes.code == 0, "fixture generation failed:\n" & genRes.output
+  if genRes.code != 0:
+    reportFailedHalf("fixture generation", genRes.code, genRes.output)
   doAssert fileExists(bundle), "fixture bundle not written: " & bundle
   let sidecar = bundle & sidecarSuffix
   doAssert fileExists(sidecar), "fixture sidecar not written: " & sidecar
@@ -93,7 +109,8 @@ proc streamCrossRead*(label, generator, rustTest, sidecarSuffix,
   # 3. Read the Nim bundle with the Rust reader.
   let rustRes = runRustHalf(rustTest,
     @[(fixtureVar, bundle), (sidecarVar, sidecar)])
-  doAssert rustRes.code == 0, failure & ":\n" & rustRes.output
+  if rustRes.code != 0:
+    reportFailedHalf(failure, rustRes.code, rustRes.output)
 
   try:
     removeDir(tmp)

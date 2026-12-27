@@ -24,6 +24,9 @@ Nim one (`../codetracer-trace-format-nim`). Read `README.md` for the test list.
   `just test-nim` runs every one of them (a glob, not a list).
 - `nim/gen_*_fixture.nim`, `nim/crossread_harness.nim`,
   `nim/runtime_nim_compile.nim` — their generators and plumbing.
+  `nim/test_crossread_harness_failure_text.nim` tests that plumbing through
+  `nim/harness_failure_text_driver.nim`, a driver that must fail and so sits
+  outside the `test_*` glob.
 - `tests/*.rs` — the Rust-side comparisons (writer and reader parity through
   the `codetracer_trace_writer_nim` adapter, the C ABI parity check, the Nim
   adjudicator cross-reads in `tests/nim_adjudicator/`, and the entry-image

@@ -53,20 +53,13 @@ concurrency:
 
 jobs:
   linux:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, ephemeral, incus]
     defaults:
       run:
         shell: bash
         working-directory: trace-format-ws/codetracer-trace-format-conformance
     steps:
-      - name: Generate CI token
-        id: app-token
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ vars.CI_TOKEN_PROVIDER_APP_ID }}
-          private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
-          owner: metacraft-labs
-
       # Which revision of each repository the suite runs with.
       #
       #   * The commit under test is checked out below at `github.sha`, and
@@ -104,21 +97,18 @@ jobs:
           path: trace-format-ws/${{ steps.siblings.outputs.under-test }}
 
       - name: Setup dev env
-        uses: metacraft-labs/metacraft-github-actions/setup-dev-env@dev
+        uses: metacraft-labs/metacraft-github-actions/setup-dev-env@34504b1dd1d8f5d67dee2c3c24026960e754d591
         with:
           env-flavor: nix
           consumer-directory: ${{ steps.siblings.outputs.consumer }}
           workspace-directory: trace-format-ws
-          gh-token: ${{ steps.app-token.outputs.token }}
-          # The job outlives the App token's hour (PR #1 run 43558474940 took
-          # 63 minutes). With the App's credentials setup-dev-env starts its
-          # credential broker, which re-mints the Nix GitHub credential before
-          # it expires, so a Nix fetch late in the suite is not refused with
-          # `401 Bad credentials`.
-          app-id: ${{ vars.CI_TOKEN_PROVIDER_APP_ID }}
-          app-private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
           substituters: ${{ vars.ATTIC_SUBSTITUTER }}
           trusted-public-keys: ${{ vars.ATTIC_TRUSTED_PUBLIC_KEY }}
+          # A pull request gets the pull-only token and never ATTIC_TOKEN.
+          # With neither set, setup-nix keeps the host's cache credential
+          # and the lane builds what it cannot fetch.
+          attic-token: ${{ github.event_name != 'pull_request' && (secrets.ATTIC_PULL_TOKEN || secrets.ATTIC_TOKEN) || secrets.ATTIC_PULL_TOKEN }}
+          attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
           siblings: ${{ steps.siblings.outputs.list }}
 
       - name: Report the three checkouts
@@ -146,14 +136,23 @@ jobs:
         if: github.repository == 'metacraft-labs/codetracer-trace-format-conformance'
         run: nix develop --command just lint
 
+      # The entry gate's first Cargo build is `--offline`. Lint's clippy
+      # fetches the locked crates as a side effect, but Lint runs only in this
+      # repository: when another repository calls this workflow, nothing has
+      # fetched them on a fresh runner, and the gate fails with "no matching
+      # package named `cc` found" (codetracer-trace-format job 136468110981).
+      # Fetch them explicitly, as the Windows legs do.
+      - name: Fetch the locked crates
+        run: nix develop --command cargo fetch --locked
+
       # GITHUB_TOKEN is for one request: the locked Nim peer's Nimble metadata
       # writer (nix/construct-runtime-metadata.nim) reads the official Nim
       # release list from api.github.com/repos/nim-lang/Nim/tags, a public
       # endpoint whose anonymous quota the shared runners exhaust. It is the
-      # job's own token, valid until the job ends, not the App token: that
-      # one expires an hour after "Generate CI token", and the writer runs
-      # about an hour into the job. In PR #1 run 43558474940 it ran at
-      # 05:51, two minutes after the 04:49 App token expired, got 401, and
+      # job's own token, valid until the job ends, not an App installation
+      # token: one of those expires an hour after it is minted, and the
+      # writer runs about an hour into the job. In PR #1 run 43558474940 it
+      # ran at 05:51, two minutes after the 04:49 App token expired, got 401, and
       # the writer refused with exit 70 (genuine-nimble-two-metadata-writers).
       # The environment reaches the writer unchanged (the runtime constructor
       # passes the peer's activated shell environment), so the value set here
@@ -210,7 +209,7 @@ jobs:
   # `../codetracer-trace-format-conformance` from the checkout root (which,
   # for this repository's own runs, is the checkout root itself).
   windows:
-    if: github.repository != 'metacraft-labs/codetracer-trace-format-nim'
+    if: (github.repository != 'metacraft-labs/codetracer-trace-format-nim') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     strategy:
       fail-fast: false
       matrix:
@@ -223,14 +222,6 @@ jobs:
       run:
         working-directory: ../codetracer-trace-format-conformance
     steps:
-      - name: Generate CI token
-        id: ci_token
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ vars.CI_TOKEN_PROVIDER_APP_ID }}
-          private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
-          owner: metacraft-labs
-
       - name: Select siblings
         id: siblings
         shell: bash
@@ -254,23 +245,17 @@ jobs:
       # This suite at its agent landing branch, beside the commit under test,
       # cloned before the dev env because the CMake step below runs one of its
       # scripts. Not actions/checkout, which writes only inside the checkout
-      # root. The token goes in through the environment, never into the
-      # clone's configuration. A clone a previous job left there (the x64
-      # class is persistent) is replaced, never reused.
+      # root. The repository is public, so the clone is anonymous. A clone a
+      # previous job left there (the x64 class is persistent) is replaced,
+      # never reused.
       - name: Clone this suite
         if: github.repository != 'metacraft-labs/codetracer-trace-format-conformance'
         shell: bash
         working-directory: .
-        env:
-          GH_TOKEN: ${{ steps.ci_token.outputs.token }}
         run: |
           set -euo pipefail
           rm -rf ../codetracer-trace-format-conformance
-          echo "::add-mask::$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          GIT_CONFIG_COUNT=1 \
-          GIT_CONFIG_KEY_0=http.https://github.com/metacraft-labs/.extraHeader \
-          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
-            git clone --quiet --single-branch --branch agents \
+          git clone --quiet --single-branch --branch agents \
               https://github.com/metacraft-labs/codetracer-trace-format-conformance \
               ../codetracer-trace-format-conformance
           echo "codetracer-trace-format-conformance: $(git -C ../codetracer-trace-format-conformance rev-parse HEAD)"
@@ -287,18 +272,16 @@ jobs:
           ./ci/ensure-native-cmake.ps1 -Architecture $architecture -Destination $destination
 
       - name: Setup dev env (reprobuild)
-        uses: metacraft-labs/metacraft-github-actions/setup-dev-env@26448a158691e2ce4858c10312618a306a333b8e
+        # No repro-version or repro-build-pin: the action installs the
+        # organisation's reprobuild pin (pins/reprobuild.json). Windows x64
+        # takes that commit's pin prerelease; ARM64, which it has no bundle
+        # for, builds the commit from source. setup-reprobuild reads the
+        # machine's architecture from RUNNER_ARCH, not from Git Bash's
+        # emulated `uname -m`, so repro-from-source is no longer needed to
+        # keep the x64 build off ARM64.
+        uses: metacraft-labs/metacraft-github-actions/setup-dev-env@34504b1dd1d8f5d67dee2c3c24026960e754d591
         with:
           env-flavor: reprobuild
-          repro-version: v0.2.17
-          # No reprobuild release ships a windows-aarch64 bundle, so the ARM64
-          # runner builds repro from source at this ref (x64 installs the
-          # v0.2.17 release above and ignores it). Pinned to the first
-          # reprobuild commit whose catalog has an aarch64 Windows rustc and
-          # cargo; drop it once a release with a windows-aarch64 bundle is
-          # pinned in repro-version.
-          repro-build-pin: 01e7bcf6ec0720c2e720aa49385316aa89c10dce
-          gh-token: ${{ steps.ci_token.outputs.token }}
           siblings: ${{ steps.siblings.outputs.list }}
 
       - name: Verify the declared Cap'n Proto executable

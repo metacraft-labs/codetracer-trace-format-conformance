@@ -849,6 +849,69 @@ static int scenario_annotations(void) {
 
 #define BAD "b\xff\xfe" "d"
 
+/* trace-events.md §"A call that returns without a step": at the return of a
+ * call that emitted no step, the variable values staged since its
+ * register_call are dropped, and a nested body-less call drops only its own.
+ * Values staged before the call (`y` in `y = f(); g(x)`) and after the return
+ * keep the gap rule, and so does a value-stream event (a binding) the callee
+ * staged. Each return variant closes a body-less call; a call with a body step
+ * still receives its argument. */
+static void bodyless_call(trace_writer_t w, size_t fn, const char* arg, int64_t v) {
+    static const uint8_t cbor_7 = 0x07;
+    CALL_V("call_arg", trace_writer_register_call_arg(w, arg, &cbor_7, 1));
+    CALL_V("register_call", trace_writer_register_call(w, fn));
+    CALL_V("variable_int (arg, staged)", trace_writer_register_variable_int(w, arg, v, FFI_TYPE_INT, "int"));
+}
+
+static int scenario_bodyless_calls(void) {
+    static const uint8_t ret_cbor = 0x01;
+    static const uint8_t exc[] = { 0xA1, 0x64, 'k', 'i', 'n', 'd', 0x65, 'E', 'r', 'r', 'o', 'r' };
+    trace_writer_t w = open_writer("/src/bodyless.py");
+    CALL_V("start", trace_writer_start(w, "/src/bodyless.py", 1));
+    CALL_U("ensure_function_id f", trace_writer_ensure_function_id(w, "f", "/src/bodyless.py", 30));
+    CALL_U("ensure_function_id g", trace_writer_ensure_function_id(w, "g", "/src/bodyless.py", 10));
+    CALL_U("ensure_function_id h", trace_writer_ensure_function_id(w, "h", "/src/bodyless.py", 20));
+    CALL_U("ensure_type_id int", trace_writer_ensure_type_id(w, FFI_TYPE_INT, "int"));
+    CALL_V("register_step 2", trace_writer_register_step(w, "/src/bodyless.py", 2));
+    /* y = f(); g(x), g body-less: x is dropped, y and the binding stay. */
+    CALL_V("register_call f", trace_writer_register_call(w, 1));
+    CALL_V("register_step 31", trace_writer_register_step(w, "/src/bodyless.py", 31));
+    CALL_V("register_return_int", trace_writer_register_return_int(w, 5, FFI_TYPE_INT, "int"));
+    CALL_V("variable_int y (gap)", trace_writer_register_variable_int(w, "y", 5, FFI_TYPE_INT, "int"));
+    bodyless_call(w, 2, "x", 7);
+    CALL_I("bind_variable p (in g)", trace_writer_bind_variable(w, "p", 100));
+    CALL_V("register_return", trace_writer_register_return(w));
+    CALL_V("variable_int after (gap)", trace_writer_register_variable_int(w, "after", 1, FFI_TYPE_INT, "int"));
+    CALL_V("register_step 3", trace_writer_register_step(w, "/src/bodyless.py", 3));
+    /* Every other return variant, each closing a body-less call. */
+    bodyless_call(w, 2, "x", 8);
+    CALL_V("register_return_int", trace_writer_register_return_int(w, 1, FFI_TYPE_INT, "int"));
+    bodyless_call(w, 2, "x", 9);
+    CALL_V("register_return_int_by_type_id", trace_writer_register_return_int_by_type_id(w, 1, 0));
+    bodyless_call(w, 2, "x", 10);
+    CALL_V("register_return_raw", trace_writer_register_return_raw(w, "ok", FFI_TYPE_RAW, "object"));
+    bodyless_call(w, 2, "x", 11);
+    CALL_V("register_return_cbor", trace_writer_register_return_cbor(w, &ret_cbor, 1));
+    bodyless_call(w, 2, "x", 12);
+    CALL_V("register_return_exception", trace_writer_register_return_exception(w, exc, sizeof exc));
+    CALL_V("register_step 4", trace_writer_register_step(w, "/src/bodyless.py", 4));
+    /* g(x) calls body-less h(z), then emits a step: z is dropped, x stays. */
+    bodyless_call(w, 2, "x", 13);
+    bodyless_call(w, 3, "z", 14);
+    CALL_V("register_return h", trace_writer_register_return(w));
+    CALL_V("register_step 11", trace_writer_register_step(w, "/src/bodyless.py", 11));
+    CALL_V("register_return g", trace_writer_register_return(w));
+    CALL_V("register_step 5", trace_writer_register_step(w, "/src/bodyless.py", 5));
+    /* Both body-less: neither x nor z reaches the caller's next step. */
+    bodyless_call(w, 2, "x", 15);
+    bodyless_call(w, 3, "z", 16);
+    CALL_V("register_return h", trace_writer_register_return(w));
+    CALL_V("register_return g", trace_writer_register_return(w));
+    CALL_V("register_step 6", trace_writer_register_step(w, "/src/bodyless.py", 6));
+    close_writer(w);
+    return 0;
+}
+
 static int scenario_non_utf8(void) {
     trace_writer_t w;
     const char* keys[] = { "k" BAD };
@@ -1441,6 +1504,7 @@ int main(int argc, char** argv) {
     if (strcmp(s, "craft") == 0) return scenario_craft();
     if (strcmp(s, "annotations") == 0) return scenario_annotations();
     if (strcmp(s, "non_utf8") == 0) return scenario_non_utf8();
+    if (strcmp(s, "bodyless_calls") == 0) return scenario_bodyless_calls();
     if (strcmp(s, "read") == 0) {
         for (int i = 3; i < argc; i++) read_file(argv[i]);
         return 0;
