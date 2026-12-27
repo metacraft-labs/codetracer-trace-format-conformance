@@ -104,6 +104,11 @@ jobs:
           workspace-directory: trace-format-ws
           substituters: ${{ vars.ATTIC_SUBSTITUTER }}
           trusted-public-keys: ${{ vars.ATTIC_TRUSTED_PUBLIC_KEY }}
+          # A pull request gets the pull-only token and never ATTIC_TOKEN.
+          # With neither set, setup-nix keeps the host's cache credential
+          # and the lane builds what it cannot fetch.
+          attic-token: ${{ github.event_name != 'pull_request' && (secrets.ATTIC_PULL_TOKEN || secrets.ATTIC_TOKEN) || secrets.ATTIC_PULL_TOKEN }}
+          attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
           siblings: ${{ steps.siblings.outputs.list }}
 
       - name: Report the three checkouts
