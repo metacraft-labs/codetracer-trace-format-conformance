@@ -219,7 +219,7 @@ try:
         hold_directory(out / 'runtime')
         owner = out / 'runtime-owner.json'
         if owner.is_symlink() or not owner.is_file() or owner.stat().st_uid != os.getuid() or owner.stat().st_nlink != 1:
-            raise RuntimeError('Existing runtime output has no owned manifest')
+            raise RuntimeError('Existing runtime output has no owned manifest; delete ' + str(out))
         def unique(rows):
             result = {}
             for key, value in rows:
@@ -392,4 +392,17 @@ finally:
         for _, descriptor, _, _ in reversed(held_evidence): os.close(descriptor)
         for _, descriptor in reversed(held_images): os.close(descriptor)
         for _, descriptor in reversed(held_dirs): os.close(descriptor)
+if not proof['success'] and receipt_fd is None:
+    # No receipt was opened: the refusal came from the reuse checks on an
+    # existing output, or from a check that runs before the receipt is created.
+    # Report it on stderr, or the caller sees only exit status 1.
+    reason = proof.get('failure')
+    if not isinstance(reason, str) or not reason:
+        reason = proof.get('failureType') or proof.get('guardErrorType') or proof.get('publicationErrorType') or 'unknown'
+    elif reason == 'Nonconstant details suppressed' and proof.get('failureType'):
+        # The text is withheld on purpose; the exception type is not a detail
+        # and is the only cause left to show.
+        reason = reason + ' (' + str(proof['failureType']) + ')'
+    print('prepare-entry-runtime: refused: ' + str(reason).replace('\n', ' '),
+        file=sys.stderr, flush=True)
 sys.exit(0 if proof['success'] else 1)
