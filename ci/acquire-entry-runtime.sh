@@ -50,13 +50,24 @@ test "$(sha256sum "$(readlink -f "$nix_image")" | cut -d' ' -f1)" = "$nix_sha"
 # both audited.
 nix_diagnostics=$(mktemp "${TMPDIR:-/tmp}/entry-runtime-nix-errors.XXXXXX")
 trap 'rm -f "$nix_diagnostics"' EXIT
+runtime_out="$root/.repro/build/entry-runtime"
+prior_constructor=""
+prior_peer=""
+if [[ -f "$runtime_out/runtime/constructor.json" && ! -L "$runtime_out/runtime/constructor.json" ]]; then
+  prior_constructor=$(sha256sum < "$runtime_out/runtime/constructor.json" | cut -d' ' -f1)
+fi
+if [[ -f "$runtime_out/runtime/peer-runtime-proof.json" && ! -L "$runtime_out/runtime/peer-runtime-proof.json" ]]; then
+  prior_peer=$(sha256sum < "$runtime_out/runtime/peer-runtime-proof.json" | cut -d' ' -f1)
+fi
 set +e
 ENTRY_RUNTIME_NIX_DIAGNOSTICS=$nix_diagnostics \
-  "$profile/bin/prepare-entry-runtime" --root "$root" --output "$root/.repro/build/entry-runtime"
+  "$profile/bin/prepare-entry-runtime" --root "$root" --output "$runtime_out"
 runtime_status=$?
 set -e
 if ((runtime_status != 0)); then
-  "$python_package/bin/python3" ci/report-runtime-constructor-failure.py "$root/.repro/build/entry-runtime" || echo "Public constructor diagnostic unavailable"
+  "$python_package/bin/python3" ci/report-runtime-constructor-failure.py "$runtime_out" \
+    --prior-constructor-sha256 "$prior_constructor" \
+    --prior-peer-proof-sha256 "$prior_peer" || echo "Public constructor diagnostic unavailable"
   if [[ -s $nix_diagnostics ]]; then
     echo "::group::Errors of the failed runtime constructor stages"
     cat "$nix_diagnostics"

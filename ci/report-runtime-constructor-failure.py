@@ -1,4 +1,6 @@
 """Report only audited public failure fields; never diagnostic bodies."""
+import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -278,11 +280,35 @@ def summarize(value, receipt):
     result["stages"] = rows
     return result
 
+def receipt_digest(path):
+    if path.is_symlink() or not path.is_file():
+        return ""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
 if __name__ == "__main__":
-    base = Path(sys.argv[1])
+    parser = argparse.ArgumentParser()
+    parser.add_argument("base", type=Path)
+    parser.add_argument("--prior-constructor-sha256", default="")
+    parser.add_argument("--prior-peer-proof-sha256", default="")
+    args = parser.parse_args()
+    base = args.base
+    prior = {
+        "runtime/constructor.json": args.prior_constructor_sha256,
+        "runtime/peer-runtime-proof.json": args.prior_peer_proof_sha256,
+    }
     for relative in ("runtime/constructor.json", "runtime/peer-runtime-proof.json"):
         path = base / relative
         if path.is_symlink() or not path.is_file():
             print(json.dumps({"receipt": relative, "available": False}))
+            continue
+        current = receipt_digest(path)
+        if prior[relative] and current == prior[relative]:
+            # Unchanged since before this constructor run: leftover from an
+            # earlier run, not this run's failure.
+            print(json.dumps({
+                "receipt": relative,
+                "available": True,
+                "leftoverFromEarlierRun": True,
+            }, sort_keys=True))
             continue
         print(json.dumps(summarize(json.loads(path.read_text()), relative), sort_keys=True))
